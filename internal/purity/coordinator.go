@@ -56,8 +56,10 @@ func (c *Coordinator) Release(campaignID string, generation, epoch int64, now ti
 	if !c.window.Qualified(now, 2, 99.99, -40) {
 		return errors.New("quality evidence is not sufficient")
 	}
-	c.released[campaignID] = generation
-	c.gate.SetProductAllowed(campaignID, true)
+	// Persist the purity trace before opening the product gate. The analysis
+	// evidence must be durably recorded before any release or recovery, so a
+	// chromatogram validation failure can never leave the valve open or mark a
+	// campaign released without a corresponding journal entry to replay later.
 	_, err := c.recorder.Persist("purity-trace", campaignID, generation, epoch, map[string]any{
 		"sources":   len(c.window.Independent(now)),
 		"qualified": true,
@@ -65,6 +67,8 @@ func (c *Coordinator) Release(campaignID string, generation, epoch int64, now ti
 	if err != nil {
 		return fmt.Errorf("persist purity trace: %w", err)
 	}
+	c.released[campaignID] = generation
+	c.gate.SetProductAllowed(campaignID, true)
 	return nil
 }
 

@@ -22,14 +22,19 @@ func NewLeaseManager(capacity int) *LeaseManager {
 }
 
 func (m *LeaseManager) Reserve(request model.LeaseRequest) (model.Lease, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if request.CampaignID == "" || request.SkidID == "" || request.Amount <= 0 {
 		return model.Lease{}, errors.New("lease request is invalid")
 	}
 	if existing, ok := m.leases[request.CampaignID]; ok {
 		return existing, nil
 	}
+	// The availability check and the reservation must be a single critical
+	// section. Otherwise two skids entering compressing concurrently each
+	// observe the same free capacity, both get granted, and the combined
+	// reservation exceeds the suction cap — driving inlet pressure over limit.
 	available := m.capacity - m.used
-	time.Sleep(time.Millisecond)
 	if request.Amount > available {
 		return model.Lease{}, errors.New("compressor suction capacity unavailable")
 	}
